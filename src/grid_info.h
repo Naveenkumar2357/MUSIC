@@ -187,8 +187,8 @@ class Cell_info {
         const std::vector<double> *outflowCurr = nullptr,
         const std::vector<double> *outflowPrev = nullptr);
 
-    //! rate at which E, Px, Py, Pz [GeV], N_B, N_Q, N_S and Lx, Ly, Lz
-    //! [hbarc] leave the grid faces
+    //! rate at which E, Px, Py, Pz (GeV), N_B, N_Q, N_S and Lx, Ly, Lz
+    //! (hbar) leave the grid faces
     void boundary_outflow_rate(
         Fields &arena, const double tau, ConservationVec &rate) const;
     //! the same from the values of the cells at the faces

@@ -1394,7 +1394,7 @@ void Cell_info::check_conservation_law(
     if (std::abs(tau - DATA.tau0) < 1e-10) {
         output_file.open(filename.c_str(), std::ofstream::out);
         output_file << "# tau(fm)  E(GeV)  Px(GeV)  Py(GeV)  Pz(GeV)  N_B  "
-                    << "N_Q  N_S  Lx[hbarc]  Ly[hbarc]  Lz[hbarc]"
+                    << "N_Q  N_S  Lx(hbar)  Ly(hbar)  Lz(hbar)"
                     << std::endl;
     } else {
         output_file.open(
@@ -1585,8 +1585,7 @@ void Cell_info::check_conservation_law(
     T_tau_x *= factor * Util::hbarc;  // GeV
     T_tau_y *= factor * Util::hbarc;  // GeV
     T_tau_z *= factor * Util::hbarc;  // GeV
-    // Lx, Ly, Lz: [hbarc], no extra Util::hbarc factor (matches
-    // compute_angular_momentum's convention)
+    // Lx, Ly, Lz: (hbar), no dimension in natural units
     Lx *= factor;
     Ly *= factor;
     Lz *= factor;
@@ -1640,9 +1639,9 @@ void Cell_info::check_conservation_law(
     N_B += outflow_flux[4];
     N_Q += outflow_flux[5];
     N_S += outflow_flux[6];
-    Lx += outflow_flux[7];  // hbarc
-    Ly += outflow_flux[8];  // hbarc
-    Lz += outflow_flux[9];  // hbarc
+    Lx += outflow_flux[7];  // hbar
+    Ly += outflow_flux[8];  // hbar
+    Lz += outflow_flux[9];  // hbar
 
     // output results
     music_message << "total energy T^{taut} = " << T_tau_t << " GeV";
@@ -1660,9 +1659,10 @@ void Cell_info::check_conservation_law(
     music_message << "net electric charges N_Q = " << N_Q
                   << ", net strangeness N_S = " << N_S;
     music_message.flush("info");
-    music_message << "angular momentum Lx = " << Lx << ", Ly = " << Ly
-                  << ", Lz = " << Lz << " [hbarc]";
-    music_message.flush("info");
+    // kept for future use, not printed every step by default
+    // music_message << "angular momentum Lx = " << Lx << ", Ly = " << Ly
+    //               << ", Lz = " << Lz << " (hbar)";
+    // music_message.flush("info");
     output_file << scientific << setprecision(10) << tau << "  " << T_tau_t
                 << "  " << T_tau_x << "  " << T_tau_y << "  " << T_tau_z << "  "
                 << N_B << "  " << N_Q << "  " << N_S << "  " << Lx << "  "
@@ -1766,8 +1766,8 @@ void Cell_info::outflowRate(
         rate[4] += f * J;
         rate[5] += f * rhoq * u[mu];
         rate[6] += f * rhos * u[mu];
-        // Lx, Ly, Lz flux [hbarc], no Util::hbarc factor (matches
-        // compute_angular_momentum's convention)
+        // Lx, Ly, Lz flux (hbar), no Util::hbarc factor (matches the
+        // bulk term)
         const double z_local = tau * sh;
         rate[7] += f * (y_local * Tz - z_local * Ty);
         rate[8] += f * (z_local * Tx - x_local * Tz);
