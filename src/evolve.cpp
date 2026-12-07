@@ -616,15 +616,15 @@ int Evolve::EvolveIt(
             } else if (haveDeviceRows) {
                 // the grid maxima from the device
                 gridMaxima.valid = true;
-                for (size_t r = 0; r + 12 <= deviceRows.size(); r += 12) {
-                    gridMaxima.e = std::max(gridMaxima.e, deviceRows[r + 7]);
+                for (size_t r = 0; r + 15 <= deviceRows.size(); r += 15) {
+                    gridMaxima.e = std::max(gridMaxima.e, deviceRows[r + 10]);
                     gridMaxima.rhob =
-                        std::max(gridMaxima.rhob, deviceRows[r + 8]);
+                        std::max(gridMaxima.rhob, deviceRows[r + 11]);
                     gridMaxima.rhoq =
-                        std::max(gridMaxima.rhoq, deviceRows[r + 9]);
+                        std::max(gridMaxima.rhoq, deviceRows[r + 12]);
                     gridMaxima.rhos =
-                        std::max(gridMaxima.rhos, deviceRows[r + 10]);
-                    gridMaxima.T = std::max(gridMaxima.T, deviceRows[r + 11]);
+                        std::max(gridMaxima.rhos, deviceRows[r + 13]);
+                    gridMaxima.T = std::max(gridMaxima.T, deviceRows[r + 14]);
                 }
             }
             if (!DATA.boost_invariant) {

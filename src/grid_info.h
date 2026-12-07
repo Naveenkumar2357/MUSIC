@@ -26,6 +26,14 @@ struct GridMaxima {
 };
 
 class Cell_info {
+  public:
+    //! E, Px, Py, Pz, N_B, N_Q, N_S, then Lx, Ly, Lz: what
+    //! check_conservation_law's bulk sum and boundary_outflow_rate track.
+    //! Deliberately not TJbVec: that type is MUSIC's core 7-wide per-cell
+    //! conserved vector used throughout Advance/Reconst/Dissipative, and is
+    //! unrelated to this diagnostic.
+    typedef std::array<double, 10> ConservationVec;
+
   private:
     const InitData &DATA;
     const EOS &eos;
@@ -52,21 +60,21 @@ class Cell_info {
     double **deltaf_coeff_tb_14mom_DV;
     double **deltaf_coeff_tb_14mom_Bpi_shear;
 
-    TJbVec outflow_flux;
+    ConservationVec outflow_flux;
     //! the loop of boundary_outflow_rate over the faces; values(j, ix, iy,
     //! ieta) gives the kOutflowVals values of the cell of face j
     template <typename Values>
     void outflowRate(
-        int nx, int ny, int neta, const double tau, TJbVec &rate,
+        int nx, int ny, int neta, const double tau, ConservationVec &rate,
         const Values &values) const;
     // the outflow rate and tau of the previous conservation record: the
     // trapezoidal rule must span the elapsed tau, which differs from
     // delta_tau in the step where beastMode changes delta_tau
-    TJbVec outflowRateLast_;
+    ConservationVec outflowRateLast_;
     double outflowTauLast_ = -1.;
     // the outflow rate at tau before beastMode remapped the grid: the fluid
     // left through the old grid faces until then
-    TJbVec outflowRateBeforeRegrid_;
+    ConservationVec outflowRateBeforeRegrid_;
     double regridTau_ = -1.;
 
   public:
@@ -156,17 +164,18 @@ class Cell_info {
         Fields &arena, Fields &arena_prev, const double tau,
         const double eta_min, const double eta_max);
 
-    //! This function checks the total energy and total net baryon number
-    //! at a give proper time
+    //! This function checks the total energy, total net baryon number and
+    //! total angular momentum at a give proper time
     //! pressure (optional): the pressure of every cell of arena; maxima
     //! (optional): filled with the maxima of arena in the same sweep.
     //! The sums run over the (eta, x) rows in a fixed order, so the result
     //! does not depend on the number of threads.
     //! deviceRows (optional): the sums and maxima of every (eta, x) row
-    //! from the device (DeviceHydro::conservationRows, 12 per row:
-    //! N_B, N_Q, N_S, T^{tau t,x,y,z}, then the maxima of e, n_B, n_Q, n_S,
-    //! T), in place of the sweep over arena; arena and arena_prev then only
-    //! need their outermost cells (boundary_outflow_rate).
+    //! from the device (DeviceHydro::conservationRows, 15 per row:
+    //! N_B, N_Q, N_S, T^{tau t,x,y,z}, Lx, Ly, Lz, then the maxima of e,
+    //! n_B, n_Q, n_S, T), in place of the sweep over arena; arena and
+    //! arena_prev then only need their outermost cells
+    //! (boundary_outflow_rate).
     //! outflowCurr, outflowPrev (optional): the cells of the outflow faces
     //! of arena and arena_prev (DeviceHydro::outflowFaces), in place of
     //! those outermost cells
@@ -178,15 +187,16 @@ class Cell_info {
         const std::vector<double> *outflowCurr = nullptr,
         const std::vector<double> *outflowPrev = nullptr);
 
-    //! rate at which E, Px, Py, Pz [GeV] and N_B leave the grid faces
+    //! rate at which E, Px, Py, Pz [GeV], N_B, N_Q, N_S and Lx, Ly, Lz
+    //! [hbarc] leave the grid faces
     void boundary_outflow_rate(
-        Fields &arena, const double tau, TJbVec &rate) const;
+        Fields &arena, const double tau, ConservationVec &rate) const;
     //! the same from the values of the cells at the faces
     //! (kOutflowVals per face, in the order of outflowFace), as
     //! DeviceHydro::outflowFaces gathers them
     void boundary_outflow_rate(
         const std::vector<double> &faces, int nx, int ny, int neta,
-        const double tau, TJbVec &rate) const;
+        const double tau, ConservationVec &rate) const;
     //! the values boundary_outflow_rate reads of a cell: e, rhob, rhoq,
     //! rhos, Pi, Pi_chem, u^0 ... u^3, W^0 ... W^13
     static constexpr int kOutflowVals = 24;

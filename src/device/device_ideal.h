@@ -82,6 +82,12 @@ struct StepParams {
     // faces whose KT stencil is all below it get zero flux, and the frozen
     // cells (isFrozenCell) skip the viscous update
     Real eVacuum;
+    // the conservation diagnostic's angular-momentum term: DATA.xMin(),
+    // DATA.yMin(), the grid origin kernelConservationRow needs to locate a
+    // cell's x, y (added at the end, after eVacuum, so the byte offsets
+    // device_api.h and device_hydro.cpp's static_asserts check are
+    // unaffected)
+    Real xMin, yMin;
 };
 
 template <typename Real>

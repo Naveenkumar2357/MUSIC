@@ -1394,7 +1394,8 @@ void Cell_info::check_conservation_law(
     if (std::abs(tau - DATA.tau0) < 1e-10) {
         output_file.open(filename.c_str(), std::ofstream::out);
         output_file << "# tau(fm)  E(GeV)  Px(GeV)  Py(GeV)  Pz(GeV)  N_B  "
-                    << "N_Q  N_S" << std::endl;
+                    << "N_Q  N_S  Lx[hbarc]  Ly[hbarc]  Lz[hbarc]"
+                    << std::endl;
     } else {
         output_file.open(
             filename.c_str(), std::fstream::out | std::fstream::app);
@@ -1406,6 +1407,11 @@ void Cell_info::check_conservation_law(
     double T_tau_x = 0.0;
     double T_tau_y = 0.0;
     double T_tau_z = 0.0;
+    // orbital angular momentum, bulk sum: both the CPU sweep below and the
+    // device rows (device_diag.h) carry it, at r[7..9] either way
+    double Lx = 0.0;
+    double Ly = 0.0;
+    double Lz = 0.0;
     double deta = DATA.delta_eta;
     double dx = DATA.delta_x;
     double dy = DATA.delta_y;
@@ -1420,8 +1426,11 @@ void Cell_info::check_conservation_law(
         coshEta[ieta] = cosh(eta_s);
         sinhEta[ieta] = sinh(eta_s);
     }
-    // the sums of every (eta, x) row, added up in a fixed order below
-    const int nSums = (deviceRows != nullptr ? 12 : 7);
+    // the sums of every (eta, x) row, added up in a fixed order below:
+    // r[0..6] are N_B, N_Q, N_S, T^{tau t,x,y,z}; r[7..9] are Lx, Ly, Lz;
+    // the device row layout (device_diag.h) also has the 5 maxima after
+    // that (r[10..14])
+    const int nSums = (deviceRows != nullptr ? 15 : 10);
     std::vector<double> rowSums;
     double eps_max = 0.0;
     double rhob_max = 0.0;
@@ -1439,11 +1448,11 @@ void Cell_info::check_conservation_law(
         }
         for (size_t row = 0; row < nRows; row++) {
             const double *r = deviceRows->data() + nSums * row;
-            eps_max = std::max(eps_max, r[7]);
-            rhob_max = std::max(rhob_max, r[8]);
-            rhoq_max = std::max(rhoq_max, r[9]);
-            rhos_max = std::max(rhos_max, r[10]);
-            T_max = std::max(T_max, r[11]);
+            eps_max = std::max(eps_max, r[10]);
+            rhob_max = std::max(rhob_max, r[11]);
+            rhoq_max = std::max(rhoq_max, r[12]);
+            rhos_max = std::max(rhos_max, r[13]);
+            T_max = std::max(T_max, r[14]);
         }
     } else {
         rowSums.assign(static_cast<size_t>(nSums) * nRows, 0.);
@@ -1459,6 +1468,9 @@ void Cell_info::check_conservation_law(
             const double sinh_eta = sinhEta[ieta];
             double rN_B = 0.0, rN_Q = 0.0, rN_S = 0.0;
             double rT_t = 0.0, rT_x = 0.0, rT_y = 0.0, rT_z = 0.0;
+            double rLx = 0.0, rLy = 0.0, rLz = 0.0;
+            const double x_local = DATA.xMin() + ix * dx;
+            const double z_local = tau * sinh_eta;
             for (int iy = 0; iy < ny; iy++) {
                 const int Idx = arena.getFieldIdx(ix, iy, ieta);
 
@@ -1505,10 +1517,16 @@ void Cell_info::check_conservation_law(
                 rN_S += arena.rhos_[Idx] * arena.u_[0][Idx];
                 const double T_tau_tau = T[0];
                 const double T_tau_eta = T[3];
+                const double T_tau_z_local =
+                    T_tau_tau * sinh_eta + T_tau_eta * cosh_eta;
                 rT_t += T_tau_tau * cosh_eta + T_tau_eta * sinh_eta;
                 rT_x += T[1];
                 rT_y += T[2];
-                rT_z += T_tau_tau * sinh_eta + T_tau_eta * cosh_eta;
+                rT_z += T_tau_z_local;
+                const double y_local = DATA.yMin() + iy * dy;
+                rLx += y_local * T_tau_z_local - z_local * T[2];
+                rLy += z_local * T[1] - x_local * T_tau_z_local;
+                rLz += x_local * T[2] - y_local * T[1];
 
                 if (withMaxima) {
                     const double rhob_local = arena.rhob_[Idx];
@@ -1533,6 +1551,9 @@ void Cell_info::check_conservation_law(
             r[4] = rT_x;
             r[5] = rT_y;
             r[6] = rT_z;
+            r[7] = rLx;
+            r[8] = rLy;
+            r[9] = rLz;
         }
     for (size_t row = 0; row < nRows; row++) {
         const double *r = rows.data() + nSums * row;
@@ -1543,6 +1564,9 @@ void Cell_info::check_conservation_law(
         T_tau_x += r[4];
         T_tau_y += r[5];
         T_tau_z += r[6];
+        Lx += r[7];
+        Ly += r[8];
+        Lz += r[9];
     }
     if (withMaxima) {
         maxima->valid = true;
@@ -1561,11 +1585,16 @@ void Cell_info::check_conservation_law(
     T_tau_x *= factor * Util::hbarc;  // GeV
     T_tau_y *= factor * Util::hbarc;  // GeV
     T_tau_z *= factor * Util::hbarc;  // GeV
+    // Lx, Ly, Lz: [hbarc], no extra Util::hbarc factor (matches
+    // compute_angular_momentum's convention)
+    Lx *= factor;
+    Ly *= factor;
+    Lz *= factor;
     // add what has left the grid: the time integral (trapezoidal rule) of
     // the flux through the grid faces since tau0
     // the outflow rate of arena (or arena_prev) at t
     const auto rateOf = [&](Fields &a, const std::vector<double> *faces,
-                            double t, TJbVec &rate) {
+                            double t, ConservationVec &rate) {
         if (faces != nullptr) {
             boundary_outflow_rate(*faces, a.nX(), a.nY(), a.nEta(), t, rate);
         } else {
@@ -1577,7 +1606,7 @@ void Cell_info::check_conservation_law(
         rateOf(arena, outflowCurr, tau, outflowRateLast_);
         outflowTauLast_ = tau;
     } else {
-        TJbVec fluxCurr, fluxPrev;
+        ConservationVec fluxCurr, fluxPrev;
         rateOf(arena, outflowCurr, tau, fluxCurr);
         // the grid was remapped at tau: the fluid left through the faces of
         // the old grid, whose rate at tau was recorded before the remap
@@ -1596,7 +1625,8 @@ void Cell_info::check_conservation_law(
         } else {
             rateOf(arena_prev, outflowPrev, tau - DATA.delta_tau, fluxPrev);
         }
-        const TJbVec &fluxEnd = regridded ? outflowRateBeforeRegrid_ : fluxCurr;
+        const ConservationVec &fluxEnd =
+            regridded ? outflowRateBeforeRegrid_ : fluxCurr;
         for (unsigned int i = 0; i < outflow_flux.size(); i++) {
             outflow_flux[i] += 0.5 * dt * (fluxEnd[i] + fluxPrev[i]);
         }
@@ -1610,6 +1640,9 @@ void Cell_info::check_conservation_law(
     N_B += outflow_flux[4];
     N_Q += outflow_flux[5];
     N_S += outflow_flux[6];
+    Lx += outflow_flux[7];  // hbarc
+    Ly += outflow_flux[8];  // hbarc
+    Lz += outflow_flux[9];  // hbarc
 
     // output results
     music_message << "total energy T^{taut} = " << T_tau_t << " GeV";
@@ -1627,9 +1660,13 @@ void Cell_info::check_conservation_law(
     music_message << "net electric charges N_Q = " << N_Q
                   << ", net strangeness N_S = " << N_S;
     music_message.flush("info");
+    music_message << "angular momentum Lx = " << Lx << ", Ly = " << Ly
+                  << ", Lz = " << Lz << " [hbarc]";
+    music_message.flush("info");
     output_file << scientific << setprecision(10) << tau << "  " << T_tau_t
                 << "  " << T_tau_x << "  " << T_tau_y << "  " << T_tau_z << "  "
-                << N_B << "  " << N_Q << "  " << N_S << std::endl;
+                << N_B << "  " << N_Q << "  " << N_S << "  " << Lx << "  "
+                << Ly << "  " << Lz << std::endl;
     output_file.close();
 }
 
@@ -1683,7 +1720,7 @@ int Cell_info::outflowFaceCount(int nx, int ny, int neta) {
 
 template <typename Values>
 void Cell_info::outflowRate(
-    int nx, int ny, int neta, const double tau, TJbVec &rate,
+    int nx, int ny, int neta, const double tau, ConservationVec &rate,
     const Values &values) const {
     rate = {0.};
     const double dx = DATA.delta_x;
@@ -1696,9 +1733,10 @@ void Cell_info::outflowRate(
 
     // adds the outward flux of the cell with the values v (kOutflowVals:
     // e, rhob, rhoq, rhos, Pi, Pi_chem, u^mu, W^0 ... W^13) through the
-    // face normal to direction mu (1 = x, 2 = y, 3 = eta) with sign = +1 / -1
+    // face normal to direction mu (1 = x, 2 = y, 3 = eta) with sign = +1 / -1,
+    // at the position (x_local, y_local) of that boundary cell
     auto addFace = [&](const double *v, double eta, int mu, double sign,
-                       double area) {
+                       double area, double x_local, double y_local) {
         const double e = v[0];
         const double rhob = v[1];
         const double rhoq = v[2];
@@ -1717,13 +1755,23 @@ void Cell_info::outflowRate(
         const double ch = cosh(eta);
         const double sh = sinh(eta);
         const double f = sign * area;
-        rate[0] += f * (ch * T[0] + sh * T[3]) * Util::hbarc;
-        rate[1] += f * T[1] * Util::hbarc;
-        rate[2] += f * T[2] * Util::hbarc;
-        rate[3] += f * (sh * T[0] + ch * T[3]) * Util::hbarc;
+        const double Tt = ch * T[0] + sh * T[3];
+        const double Tx = T[1];
+        const double Ty = T[2];
+        const double Tz = sh * T[0] + ch * T[3];
+        rate[0] += f * Tt * Util::hbarc;
+        rate[1] += f * Tx * Util::hbarc;
+        rate[2] += f * Ty * Util::hbarc;
+        rate[3] += f * Tz * Util::hbarc;
         rate[4] += f * J;
         rate[5] += f * rhoq * u[mu];
         rate[6] += f * rhos * u[mu];
+        // Lx, Ly, Lz flux [hbarc], no Util::hbarc factor (matches
+        // compute_angular_momentum's convention)
+        const double z_local = tau * sh;
+        rate[7] += f * (y_local * Tz - z_local * Ty);
+        rate[8] += f * (z_local * Tx - x_local * Tz);
+        rate[9] += f * (x_local * Ty - y_local * Tx);
     };
 
     // The eta faces sit half a cell beyond the outermost cell centers.
@@ -1735,19 +1783,24 @@ void Cell_info::outflowRate(
         outflowFace(j, nx, ny, neta, ix, iy, ieta, mu, side);
         const double sign = (side == 0 ? -1. : +1.);
         const double *v = values(j, ix, iy, ieta);
+        const double x_local = DATA.xMin() + ix * dx;
+        const double y_local = DATA.yMin() + iy * dy;
         if (mu == 3) {
-            addFace(v, side == 0 ? eta_m : eta_p, 3, sign, dx * dy);
+            addFace(
+                v, side == 0 ? eta_m : eta_p, 3, sign, dx * dy, x_local,
+                y_local);
         } else {
             const double eta = DATA.etaAt(ieta);
             addFace(
                 v, eta, mu, sign,
-                (mu == 1 ? tau * dy * deta : tau * dx * deta));
+                (mu == 1 ? tau * dy * deta : tau * dx * deta), x_local,
+                y_local);
         }
     }
 }
 
 void Cell_info::boundary_outflow_rate(
-    Fields &arena, const double tau, TJbVec &rate) const {
+    Fields &arena, const double tau, ConservationVec &rate) const {
     double v[kOutflowVals];
     outflowRate(
         arena.nX(), arena.nY(), arena.nEta(), tau, rate,
@@ -1767,7 +1820,7 @@ void Cell_info::boundary_outflow_rate(
 
 void Cell_info::boundary_outflow_rate(
     const std::vector<double> &faces, int nx, int ny, int neta,
-    const double tau, TJbVec &rate) const {
+    const double tau, ConservationVec &rate) const {
     if (faces.size()
         != static_cast<size_t>(kOutflowVals) * outflowFaceCount(nx, ny, neta)) {
         std::cerr << "boundary_outflow_rate: the face values do not match "

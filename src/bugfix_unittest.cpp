@@ -2863,9 +2863,9 @@ TEST_CASE("Device conservation sums reproduce check_conservation_law") {
                     lines.push_back(v);
                 }
                 REQUIRE(lines.size() == 2);
-                REQUIRE(lines[0].size() == 8);
+                REQUIRE(lines[0].size() == 11);
                 double maxRel = 0.;
-                for (int k = 1; k < 8; k++) {
+                for (int k = 1; k < 11; k++) {
                     const double scale = std::max(std::abs(lines[1][1]), 1e-30);
                     maxRel = std::max(
                         maxRel, std::abs(lines[0][k] - lines[1][k]) / scale);
@@ -2947,7 +2947,7 @@ TEST_CASE("Device outflow faces reproduce boundary_outflow_rate") {
                     facesCurr.size()
                     == static_cast<size_t>(Cell_info::kOutflowVals)
                            * Cell_info::outflowFaceCount(nx, ny, neta));
-                TJbVec rCurr, rPrev, hCurr, hPrev;
+                Cell_info::ConservationVec rCurr, rPrev, hCurr, hPrev;
                 info.boundary_outflow_rate(facesCurr, nx, ny, neta, tau, rCurr);
                 info.boundary_outflow_rate(
                     facesPrev, nx, ny, neta, tau - DATA.delta_tau, rPrev);
@@ -3246,7 +3246,7 @@ TEST_CASE("Device reads of tau_n during a step equal those after it") {
             CHECK(nWindow > 0);
             CHECK(nDiff == 0);
             Cell_info info(DATA, eos);
-            TJbVec rDuring, rFields;
+            Cell_info::ConservationVec rDuring, rFields;
             info.boundary_outflow_rate(
                 facesDuring, DATA.nx, DATA.ny, DATA.neta, tauN, rDuring);
             info.boundary_outflow_rate(*fpPrev, tauN, rFields);

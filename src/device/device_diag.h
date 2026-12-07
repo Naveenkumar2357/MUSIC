@@ -2,9 +2,10 @@
 //
 // Diagnostics on the device, so that the host Fields need not be filled in
 // every step: kernelConservationRow is the sum over one (eta, x) row of
-// Cell_info::check_conservation_law (the 7 sums and the 5 maxima), for the
-// current slice and the previous one. The host adds the rows in the order
-// of check_conservation_law (in double, backend 1 reproduces it bit for
+// Cell_info::check_conservation_law (the 10 sums, including the
+// angular-momentum ones, and the 5 maxima), for the current slice and the
+// previous one. The host adds the rows in the order of
+// check_conservation_law (in double, backend 1 reproduces it bit for
 // bit). kernelCoarseningRow is the same for the beastMode 3 coarsening
 // indicator (Evolve::coarseningError).
 
@@ -18,8 +19,8 @@
 namespace music_device {
 
 //! values per row: N_B, N_Q, N_S, T^{tau t}, T^{tau x}, T^{tau y},
-//! T^{tau z}, then the maxima of e, n_B, n_Q, n_S, T
-enum { kConsSums = 7, kConsVals = 12 };
+//! T^{tau z}, Lx, Ly, Lz, then the maxima of e, n_B, n_Q, n_S, T
+enum { kConsSums = 10, kConsVals = 15 };
 
 //! row = ix + nx ieta; P.tau: the tau of sCurr; sPrev: the previous slice
 //! (read for W and Pi only with the viscous layout)
@@ -37,8 +38,11 @@ MD_FN void kernelConservationRow(
     const Real eta_s = P.etaMin + P.deta * Real(ieta);
     const Real cosh_eta = cosh(eta_s);
     const Real sinh_eta = sinh(eta_s);
+    const Real x_local = P.xMin + P.dx * Real(ix);
+    const Real z_local = P.tau * sinh_eta;
     Real rN_B = Real(0.0), rN_Q = Real(0.0), rN_S = Real(0.0);
     Real rT_t = Real(0.0), rT_x = Real(0.0), rT_y = Real(0.0), rT_z = Real(0.0);
+    Real rLx = Real(0.0), rLy = Real(0.0), rLz = Real(0.0);
     Real eps_max = Real(0.0);
     Real rhob_max = Real(0.0);
     Real rhoq_max = Real(-10.0);
@@ -84,10 +88,16 @@ MD_FN void kernelConservationRow(
         rN_S += rhos * u0;
         const Real T_tau_tau = T[0];
         const Real T_tau_eta = T[3];
+        const Real T_tau_z_local =
+            T_tau_tau * sinh_eta + T_tau_eta * cosh_eta;
         rT_t += T_tau_tau * cosh_eta + T_tau_eta * sinh_eta;
         rT_x += T[1];
         rT_y += T[2];
-        rT_z += T_tau_tau * sinh_eta + T_tau_eta * cosh_eta;
+        rT_z += T_tau_z_local;
+        const Real y_local = P.yMin + P.dy * Real(iy);
+        rLx += y_local * T_tau_z_local - z_local * T[2];
+        rLy += z_local * T[1] - x_local * T_tau_z_local;
+        rLz += x_local * T[2] - y_local * T[1];
         Real Tl, muB;
         eosTMuB(d, tab, e_local, rhob, rhoq, rhos, Tl, muB);
         eps_max = dmax(eps_max, e_local);
@@ -104,11 +114,14 @@ MD_FN void kernelConservationRow(
     r[4] = rT_x;
     r[5] = rT_y;
     r[6] = rT_z;
-    r[7] = eps_max;
-    r[8] = rhob_max;
-    r[9] = rhoq_max;
-    r[10] = rhos_max;
-    r[11] = T_max;
+    r[7] = rLx;
+    r[8] = rLy;
+    r[9] = rLz;
+    r[10] = eps_max;
+    r[11] = rhob_max;
+    r[12] = rhoq_max;
+    r[13] = rhos_max;
+    r[14] = T_max;
 }
 
 //! values per row of kernelCoarseningRow: the sums of e, e de and e du

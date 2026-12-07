@@ -884,6 +884,8 @@ void DeviceHydro::fillParams(
     P.hasSource = (hasSource ? 1 : 0);
     P.stringSource = (hasSource && strings_ != nullptr ? 1 : 0);
     P.etaMin = Real(DATA.etaMin());
+    P.xMin = Real(DATA.xMin());
+    P.yMin = Real(DATA.yMin());
     P.eVacuum =
         (skipVacuum ? Real(DATA.vacuumSkipEnergy / Util::hbarc) : Real(0));
     out.resize(sizeof(P));
